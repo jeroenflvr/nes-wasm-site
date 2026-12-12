@@ -25,6 +25,6 @@ RUN make MESEN_DIST=/mesen-dist
 # Stage 3: just the binary
 FROM scratch
 COPY --from=build /src/nes-site /nes-site
-EXPOSE 8080
+EXPOSE 5465
 VOLUME /data
-ENTRYPOINT ["/nes-site", "-a", "0.0.0.0", "-p", "8080", "-d", "/data"]
+ENTRYPOINT ["/nes-site", "-a", "0.0.0.0", "-p", "5465", "-d", "/data"]
