@@ -37,6 +37,11 @@ select.btn{appearance:none;-webkit-appearance:none;min-width:0;max-width:220px;p
 #f{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
 #keys{margin-left:auto;font-size:10px;letter-spacing:1px;color:#8a8a8a;text-align:right}
 #keys b{color:#d0cfcb}
+dialog{border:0;padding:18px;width:min(90vw,360px);background:#161616;color:#fff;font:700 12px/1.4 ui-monospace,Menlo,Consolas,monospace;letter-spacing:2px;border-radius:8px;box-shadow:0 0 0 6px #cfceca,0 20px 60px #000}
+dialog::backdrop{background:#000b}
+dialog input{display:block;width:100%;margin:12px 0 16px;padding:8px;font:inherit;font-size:16px;text-transform:uppercase;color:#fff;background:#000;border:2px solid #555;border-radius:3px;user-select:text;-webkit-user-select:text}
+dialog input:focus{outline:0;border-color:#c8102e}
+dialog div{display:flex;justify-content:flex-end;gap:10px}
 #pad{display:none;--s:min(1px,calc(100vw / 460))}
 @media (pointer:coarse){
 #keys{display:none}
@@ -85,11 +90,13 @@ header{display:none}
 	<div id="deck">
 		<span id="led" title="Power"></span>
 		<label class="btn"><input type="file" id="f" accept=".nes,.fds,.nsf,.nsfe,.unf,.unif,.zip,.7z">LOAD</label>
+		<button class="btn" id="s" type="button" hidden>SHARE</button>
 		<button class="btn" id="m" type="button" aria-pressed="false">MUTE</button>
 		<select class="btn" id="g" aria-label="Game"><option value="" disabled selected>GAMES</option>{{GAMES}}</select>
 		<p id="keys"><b>ARROWS</b> MOVE · <b>X</b> A · <b>Z</b> B · <b>ENTER</b> START · <b>R-SHIFT</b> SELECT · <b>M</b> MUTE</p>
 	</div>
 </main>
+<dialog id="d"><p id="dq"></p><input id="dn" maxlength="64" autocomplete="off" spellcheck="false" aria-labelledby="dq"><div><button class="btn" id="dx" type="button">CANCEL</button><button class="btn" id="dok" type="button">SHARE</button></div></dialog>
 <div id="pad">
 	<div id="dp"><i data-b="80"></i><i class="k" data-b="16"></i><i data-b="144"></i><i class="k" data-b="64"></i><i class="c"></i><i class="k" data-b="128"></i><i data-b="96"></i><i class="k" data-b="32"></i><i data-b="160"></i></div>
 	<div id="ss"><i class="k" data-b="4" data-l="SELECT"></i><i class="k" data-b="8" data-l="START"></i></div>
@@ -101,11 +108,24 @@ const $=i=>document.getElementById(i),msg=$('msg'),mute=$('m'),led=$('led');
 const say=(t,s='')=>{msg.hidden=!t;msg.children[0].textContent=t;msg.children[1].textContent=s};
 const muted=localStorage.muted==='1';
 mute.ariaPressed=muted;
-const ready=MesenNesPlayer.create({canvas:$('c'),saveStorage:createIndexedDbStorage(),muted,options:{overscanTop:8,overscanBottom:8}});
+
+// Battery saves (high scores, progress) are shared by everyone through the server. Games the server
+// doesn't know (opened from the device, not shared) keep theirs in this browser instead.
+// Format: per file, u16 name length, u32 data length, name, data.
+const idb=createIndexedDbStorage(),te=new TextEncoder,td=new TextDecoder,api=k=>'/api/saves/'+encodeURIComponent(k);
+const pack=f=>new Blob(Object.entries(f).flatMap(([n,d])=>{const b=te.encode(n),h=new DataView(new ArrayBuffer(6));h.setUint16(0,b.length,1);h.setUint32(2,d.length,1);return[h,b,d]}));
+const unpack=u=>{const f={},v=new DataView(u.buffer);for(let i=0;i<u.length;){const n=v.getUint16(i,1),l=v.getUint32(i+2,1);i+=6;const k=td.decode(u.subarray(i,i+n));f[k]=u.slice(i+=n,i+=l)}return f};
+const saveStorage={
+	async load(k){try{const r=await fetch(api(k));return r.status==404?idb.load(k):r.status==200?unpack(new Uint8Array(await r.arrayBuffer())):null}catch{return idb.load(k)}},
+	async save(k,f){const b=pack(f),r=await fetch(api(k),{method:'PUT',body:b,keepalive:b.size<6e4});if(r.status==404)await idb.save(k,f)}
+};
+const ready=MesenNesPlayer.create({canvas:$('c'),saveStorage,muted,options:{overscanTop:8,overscanBottom:8}});
 ready.catch(e=>say('SYSTEM ERROR',e.message));
 
-async function load(f,name=f&&f.name){
+const share=$('s');let local=null;
+async function load(f,name=f&&f.name,isLocal){
 	if(!f)return;
+	share.hidden=true;
 	document.activeElement.blur();
 	say('LOADING');
 	try{
@@ -116,6 +136,8 @@ async function load(f,name=f&&f.name){
 		say('');
 		led.className='on';
 		document.title=name.replace(/\.[^.]+$/,'')+' · NES';
+		local=isLocal&&f;
+		share.hidden=!local||f.size>1048576;
 	}catch(e){
 		led.className='';
 		say('CARTRIDGE ERROR',e.missingFirmware?'NEEDS '+e.missingFirmware.fileName:e.message);
@@ -123,13 +145,47 @@ async function load(f,name=f&&f.name){
 }
 const games=$('g');
 games.onchange=()=>{const u=games.value;load(u,decodeURIComponent(u.slice(u.lastIndexOf('/')+1)))};
-$('f').onchange=e=>{games.selectedIndex=0;load(e.target.files[0]);e.target.value=''};
+$('f').onchange=e=>{games.selectedIndex=0;load(e.target.files[0],undefined,1);e.target.value=''};
 addEventListener('dragover',e=>e.preventDefault());
-addEventListener('drop',e=>{e.preventDefault();games.selectedIndex=0;load(e.dataTransfer.files[0])});
+addEventListener('drop',e=>{e.preventDefault();games.selectedIndex=0;load(e.dataTransfer.files[0],undefined,1)});
+
+// Uploaded games, after the embedded ones
+const url=n=>'/u/'+encodeURIComponent(n);
+async function list(){
+	const t=await(await fetch('/api/games')).text();
+	for(const o of games.querySelectorAll('[data-u]'))o.remove();
+	for(const n of t.split('\n').filter(Boolean)){const o=new Option(n.replace(/\.[^.]+$/,'').replace(/-/g,' ').toUpperCase(),url(n));o.dataset.u=1;games.add(o)}
+}
+list().catch(()=>{});
+
+// Asks for a name; resolves to null when cancelled
+const dlg=$('d'),dn=$('dn');
+const ask=(q,v)=>new Promise(res=>{
+	const done=x=>{dlg.onclose=null;dlg.close();res(x&&x.trim()||null)};
+	$('dq').textContent=q;dn.value=v;
+	$('dok').onclick=()=>done(dn.value);$('dx').onclick=()=>done(null);
+	dn.onkeydown=e=>{if(e.key==='Enter')done(dn.value)};
+	dlg.onclose=()=>res(null);
+	dlg.showModal();dn.select();
+});
+
+// Share the game opened from the device. Names are unique: ask again until one is free.
+share.onclick=async()=>{
+	share.blur();
+	const f=local,i=f.name.lastIndexOf('.'),ext=i<0?'':f.name.slice(i);
+	let n=i<0?f.name:f.name.slice(0,i),q='NAME FOR THIS GAME';
+	while((n=await ask(q,n))){
+		try{
+			const r=await fetch('/api/games/'+encodeURIComponent(n+ext),{method:'PUT',body:f}),t=(await r.text()).trim();
+			if(r.ok){await list();games.value=url(t);return load(f,t)}
+			q=r.status==409?t+' - PICK ANOTHER NAME':t;
+		}catch{q='UPLOAD FAILED - TRY AGAIN'}
+	}
+};
 
 const toggleMute=async()=>{const p=await ready;p.muted=!p.muted;mute.ariaPressed=p.muted;localStorage.muted=+p.muted};
 mute.onclick=()=>{toggleMute();mute.blur()};
-addEventListener('keydown',e=>{if(e.code==='KeyM'&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey)toggleMute()});
+addEventListener('keydown',e=>{if(e.code==='KeyM'&&e.target.tagName!=='INPUT'&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey)toggleMute()});
 
 // Touch controller: every finger presses whatever button is under it, so sliding between buttons works
 const pad=$('pad'),keys=pad.querySelectorAll('.k');let held=0;

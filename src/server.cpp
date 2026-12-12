@@ -1,6 +1,9 @@
 // Tiny static HTTP/1.1 server that serves the embedded site (see tools/embed.py).
 // Everything is precompressed at build time, so a request is a table lookup plus a write.
+// Uploaded games and shared saves are handled by store.cpp.
 #include "assets.h"
+#include "http.h"
+#include "store.h"
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -10,6 +13,7 @@
 #include <sys/uio.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cerrno>
 #include <cstdio>
@@ -24,8 +28,10 @@ namespace {
 constexpr int kMaxConnections = 2048;
 constexpr size_t kMaxHeader = 16 * 1024;
 constexpr int kIdleTimeoutSec = 15;
+constexpr int kMaxConcurrentBodies = 32; // bounds the memory used by uploads
 
 std::atomic<int> g_connections{0};
+std::atomic<int> g_bodies{0};
 
 bool ieq(std::string_view a, std::string_view b) {
 	if(a.size() != b.size()) return false;
@@ -106,11 +112,6 @@ bool sendSimple(int fd, const char* status, bool keepAlive) {
 	return sendAll(fd, head, len, nullptr, 0);
 }
 
-struct Request {
-	std::string_view method, target, version;
-	std::string_view acceptEncoding, ifNoneMatch, connection, contentLength, transferEncoding;
-};
-
 bool parseRequest(std::string_view raw, Request& req) {
 	size_t eol = raw.find("\r\n");
 	std::string_view line = raw.substr(0, eol);
@@ -135,18 +136,45 @@ bool parseRequest(std::string_view raw, Request& req) {
 		else if(ieq(name, "connection")) req.connection = value;
 		else if(ieq(name, "content-length")) req.contentLength = value;
 		else if(ieq(name, "transfer-encoding")) req.transferEncoding = value;
+		else if(ieq(name, "expect")) req.expect = value;
 	}
 	return true;
+}
+
+bool sendResponse(int fd, const Request& req, bool keepAlive, const Response& res) {
+	bool notModified = !res.etag.empty() && !req.ifNoneMatch.empty() && std::strncmp(res.status, "200", 3) == 0 &&
+		etagMatches(req.ifNoneMatch, res.etag);
+	bool noBody = notModified || std::strncmp(res.status, "204", 3) == 0;
+
+	std::string head = "HTTP/1.1 ";
+	head += notModified ? "304 Not Modified" : res.status;
+	head += "\r\n";
+	if(!noBody) {
+		head += "Content-Type: ";
+		head += res.contentType;
+		head += "\r\nContent-Length: ";
+		head += std::to_string(res.body.size());
+		head += "\r\n";
+	}
+	if(!res.etag.empty()) {
+		head += "ETag: " + res.etag + "\r\n";
+	}
+	head += res.headers;
+	head += "X-Content-Type-Options: nosniff\r\n";
+	if(!keepAlive) head += "Connection: close\r\n";
+	head += "\r\n";
+	bool sendBody = !noBody && req.method != "HEAD";
+	return sendAll(fd, head.data(), head.size(), reinterpret_cast<const unsigned char*>(res.body.data()), sendBody ? res.body.size() : 0);
 }
 
 // Returns false when the connection must be closed.
 bool handle(int fd, const Request& req) {
 	bool keepAlive = req.version == "HTTP/1.1" ? !ieq(req.connection, "close") : ieq(req.connection, "keep-alive");
+	std::string_view path = req.target.substr(0, req.target.find_first_of("?#"));
 
-	// Nothing here accepts a request body
-	if(!req.transferEncoding.empty() || (!req.contentLength.empty() && req.contentLength != "0")) {
-		sendSimple(fd, "413 Payload Too Large", false);
-		return false;
+	Response res;
+	if(handleStore(req, path, res)) {
+		return sendResponse(fd, req, keepAlive, res) && keepAlive;
 	}
 
 	bool head = req.method == "HEAD";
@@ -154,7 +182,6 @@ bool handle(int fd, const Request& req) {
 		return sendSimple(fd, "405 Method Not Allowed", keepAlive) && keepAlive;
 	}
 
-	std::string_view path = req.target.substr(0, req.target.find_first_of("?#"));
 	const Asset* asset = findAsset(path);
 	if(!asset) {
 		return sendSimple(fd, "404 Not Found", keepAlive) && keepAlive;
@@ -242,8 +269,52 @@ void serveConnection(int fd) {
 			sendSimple(fd, "400 Bad Request", false);
 			break;
 		}
-		if(!handle(fd, req)) break;
-		buf.erase(0, end + 4);
+
+		// Request body (only Content-Length is supported, which is what browsers send)
+		size_t bodyLen = 0;
+		if(!req.transferEncoding.empty()) {
+			sendSimple(fd, "411 Length Required", false);
+			break;
+		}
+		if(!req.contentLength.empty()) {
+			if(req.contentLength.size() > 9 || req.contentLength.find_first_not_of("0123456789") != std::string_view::npos) {
+				sendSimple(fd, "400 Bad Request", false);
+				break;
+			}
+			bodyLen = std::stoul(std::string(req.contentLength));
+		}
+		if(bodyLen > kMaxBody) {
+			sendSimple(fd, "413 Payload Too Large", false);
+			break;
+		}
+		size_t consumed = end + 4;
+		if(bodyLen > 0) {
+			if(++g_bodies > kMaxConcurrentBodies) {
+				g_bodies--;
+				sendSimple(fd, "503 Service Unavailable", false);
+				break;
+			}
+			size_t fromBuf = std::min(bodyLen, buf.size() - consumed);
+			req.body.assign(buf, consumed, fromBuf);
+			consumed += fromBuf;
+			if(req.body.size() < bodyLen && ieq(req.expect, "100-continue")) {
+				static const char kContinue[] = "HTTP/1.1 100 Continue\r\n\r\n";
+				sendAll(fd, kContinue, sizeof(kContinue) - 1, nullptr, 0);
+			}
+			while(req.body.size() < bodyLen) {
+				ssize_t n = recv(fd, chunk, std::min(sizeof(chunk), bodyLen - req.body.size()), 0);
+				if(n < 0 && errno == EINTR) continue;
+				if(n <= 0) break;
+				req.body.append(chunk, n);
+			}
+			bool complete = req.body.size() == bodyLen;
+			bool handled = complete && handle(fd, req);
+			g_bodies--;
+			if(!handled) break;
+		} else if(!handle(fd, req)) {
+			break;
+		}
+		buf.erase(0, consumed);
 	}
 	close(fd);
 	g_connections--;
@@ -284,9 +355,10 @@ int listenOn(const char* addr, int port) {
 
 void usage(const char* name) {
 	std::fprintf(stderr,
-		"Usage: %s [-a ADDRESS] [-p PORT]\n"
+		"Usage: %s [-a ADDRESS] [-p PORT] [-d DATA_DIR]\n"
 		"  -a ADDRESS  address to listen on (default: :: = all IPv4 and IPv6 addresses)\n"
-		"  -p PORT     port to listen on (default: $PORT or 8080)\n", name);
+		"  -p PORT     port to listen on (default: $PORT or 8080)\n"
+		"  -d DIR      where uploaded games and saves are stored (default: data)\n", name);
 }
 
 } // namespace
@@ -295,6 +367,7 @@ int main(int argc, char** argv) {
 	const char* addr = "::";
 	const char* envPort = std::getenv("PORT");
 	int port = envPort ? std::atoi(envPort) : 8080;
+	std::string dataDir = "data";
 
 	for(int i = 1; i < argc; i++) {
 		std::string_view arg = argv[i];
@@ -302,6 +375,8 @@ int main(int argc, char** argv) {
 			port = std::atoi(argv[++i]);
 		} else if(arg == "-a" && i + 1 < argc) {
 			addr = argv[++i];
+		} else if(arg == "-d" && i + 1 < argc) {
+			dataDir = argv[++i];
 		} else {
 			usage(argv[0]);
 			return arg == "-h" || arg == "--help" ? 0 : 2;
@@ -313,6 +388,14 @@ int main(int argc, char** argv) {
 	}
 
 	signal(SIGPIPE, SIG_IGN);
+	// Exit right away on docker stop / Ctrl+C (files are written atomically, nothing to flush)
+	signal(SIGTERM, [](int) { _exit(0); });
+	signal(SIGINT, [](int) { _exit(0); });
+
+	if(!initStore(dataDir)) {
+		std::fprintf(stderr, "Can't create the data folder %s: %s\n", dataDir.c_str(), std::strerror(errno));
+		return 1;
+	}
 
 	int server = listenOn(addr, port);
 	if(server < 0 && errno == EAFNOSUPPORT && std::strcmp(addr, "::") == 0) {
@@ -324,7 +407,7 @@ int main(int argc, char** argv) {
 		return 1;
 	}
 	bool v6 = std::strchr(addr, ':') != nullptr;
-	std::printf("Serving on http://%s%s%s:%d/\n", v6 ? "[" : "", addr, v6 ? "]" : "", port);
+	std::printf("Serving on http://%s%s%s:%d/ (data: %s)\n", v6 ? "[" : "", addr, v6 ? "]" : "", port, dataDir.c_str());
 	std::fflush(stdout);
 
 	for(;;) {

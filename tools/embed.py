@@ -72,6 +72,13 @@ def html_csp(html):
     ])
 
 
+def slug(name):
+    """Same as slugify() in src/store.cpp: lowercase ASCII letters/digits separated by single dashes."""
+    name = ''.join(chr(ord(c) + 32) if 'A' <= c <= 'Z' else c for c in name)
+    out = re.sub(r'[^a-z0-9]+', '-', name).strip('-')
+    return out[:64].rstrip('-')
+
+
 def c_string(s):
     return '"' + s.replace('\\', '\\\\').replace('"', '\\"') + '"'
 
@@ -94,11 +101,15 @@ def main():
 
     version = hashlib.sha256(b''.join(hashlib.sha256(files[n]).digest() for n in DIST_FILES)).hexdigest()[:12]
 
-    games, options = [], []
+    games, options, slugs = [], [], {}
     if args.games and os.path.isdir(args.games):
         for name in sorted(os.listdir(args.games), key=str.lower):
             if os.path.splitext(name)[1].lower() not in GAME_EXTS:
                 continue
+            s = slug(os.path.splitext(name)[0])
+            if not s or s in slugs:
+                sys.exit(f'{name}: its name is empty or the same as {slugs.get(s)} once normalized ("{s}")')
+            slugs[s] = name
             with open(os.path.join(args.games, name), 'rb') as f:
                 data = f.read()
             url = f'/g/{hashlib.sha256(data).hexdigest()[:12]}/{urllib.parse.quote(name)}'
@@ -157,6 +168,13 @@ def main():
             '\t\tif(path == a.path) return &a;\n'
             '\t}\n'
             '\treturn nullptr;\n'
+            '}\n\n')
+    src += 'static const char* const kGameSlugs[] = {' + ', '.join(c_string(s) for s in sorted(slugs)) + (', ' if slugs else '') + 'nullptr};\n\n'
+    src += ('bool isEmbeddedGame(std::string_view slug) {\n'
+            '\tfor(const char* const* s = kGameSlugs; *s; s++) {\n'
+            '\t\tif(slug == *s) return true;\n'
+            '\t}\n'
+            '\treturn false;\n'
             '}\n')
     write_if_changed(os.path.join(args.out, 'assets.gen.cpp'), src)
 

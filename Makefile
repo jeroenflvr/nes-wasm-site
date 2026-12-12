@@ -24,14 +24,14 @@ $(BUILD)/assets.gen.cpp: $(ASSET_INPUTS)
 	@mkdir -p $(BUILD)
 	python3 tools/embed.py --web web --dist $(MESEN_DIST) --games $(GAMES) --out $(BUILD)
 
-$(BUILD)/%.o: src/%.cpp src/assets.h
+$(BUILD)/%.o: src/%.cpp src/assets.h src/http.h src/store.h
 	@mkdir -p $(BUILD)
 	$(CXX) $(CXXFLAGS) -Isrc -c $< -o $@
 
 $(BUILD)/assets.gen.o: $(BUILD)/assets.gen.cpp src/assets.h
 	$(CXX) $(CXXFLAGS) -Isrc -c $< -o $@
 
-$(BIN): $(BUILD)/server.o $(BUILD)/assets.gen.o
+$(BIN): $(BUILD)/server.o $(BUILD)/store.o $(BUILD)/assets.gen.o
 	$(CXX) $^ $(LDFLAGS) -o $@
 
 run: $(BIN)
@@ -39,3 +39,5 @@ run: $(BIN)
 
 clean:
 	rm -rf $(BUILD) $(BIN)
+
+# Uploaded games and saves are in ./data by default (./nes-site -d DIR): `make clean` doesn't touch them
