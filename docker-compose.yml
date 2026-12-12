@@ -11,7 +11,7 @@ services:
     pull_policy: build
     restart: unless-stopped
     ports:
-      - "${PORT:-8080}:8080"
+      - "${PORT:-5465}:5465"
     # Uploaded games (data/games) and shared saves (data/saves). Delete a game by removing its file.
     volumes:
       - ./data:/data
