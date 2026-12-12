@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#141414">
+<title>NES</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%23222'/%3E%3Cpath d='M6 2h4v4h4v4h-4v4H6v-4H2V6h4z' fill='%23c8102e'/%3E%3C/svg%3E">
+<link rel="modulepreload" href="/v/{{V}}/mesen-nes-player.js">
+<link rel="modulepreload" href="/v/{{V}}/mesen-nes.js">
+<link rel="modulepreload" href="/v/{{V}}/mesen-nes-core.js">
+<link rel="preload" href="/v/{{V}}/mesen-nes-core.wasm" as="fetch" type="application/wasm" crossorigin>
+<style>
+*{box-sizing:border-box;margin:0}
+html{background:#141414 radial-gradient(#262626,#141414 70%) fixed;color:#222;font:700 14px/1.2 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+body{min-height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:12px;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#con{width:min(100%,828px,calc((100dvh - 215px)*8/7 + 60px));background:linear-gradient(#d6d5d1,#bcbbb7);border-radius:6px 6px 10px 10px;padding:14px 20px 0;box-shadow:0 12px 40px #000c,inset 0 1px #fffa}
+header{display:flex;align-items:baseline;gap:12px;margin:0 2px 12px}
+h1{font:italic 900 28px/1 "Arial Black",Impact,sans-serif;color:#c8102e;letter-spacing:-1px}
+header span{font-size:10px;letter-spacing:3px;color:#5d5c59;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#tv{position:relative;background:#161616;padding:10px;border-radius:10px;box-shadow:inset 0 2px 8px #000,0 1px #fff8}
+canvas{display:block;width:100%;aspect-ratio:8/7;background:#000;border-radius:3px}
+#msg{position:absolute;inset:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:16px;text-align:center;color:#fff;font-family:ui-monospace,Menlo,Consolas,monospace;letter-spacing:2px;pointer-events:none}
+#msg[hidden]{display:none}
+#msg b{font-size:clamp(15px,4vw,26px);animation:blink 1.2s steps(1) infinite}
+#msg small{font-size:11px;color:#8c8c8c;max-width:40ch}
+@keyframes blink{50%{opacity:0}}
+#deck{display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px;margin:14px -20px 0;padding:14px 20px 16px;border-radius:0 0 10px 10px;background:repeating-linear-gradient(#2c2c2c 0 3px,#1d1d1d 3px 6px);box-shadow:inset 0 3px 4px #000}
+#led{width:10px;height:10px;border-radius:50%;background:#4a0d12;box-shadow:inset 0 1px 2px #000}
+#led.on{background:#ff2a3d;box-shadow:0 0 10px #ff2a3d}
+.btn{position:relative;font:inherit;font-size:12px;letter-spacing:2px;color:#c8102e;background:linear-gradient(#e4e3df,#b7b6b2);border:0;border-radius:3px;padding:9px 18px;box-shadow:0 3px #6b6a67,0 5px 5px #000;cursor:pointer}
+.btn:active,.btn[aria-pressed=true]{transform:translateY(2px);box-shadow:0 1px #6b6a67,0 2px 2px #000}
+.btn[aria-pressed=true]{color:#6b6a67}
+.btn:focus-visible,.btn:has(:focus-visible){outline:2px solid #c8102e;outline-offset:3px}
+select.btn{appearance:none;-webkit-appearance:none;min-width:0;max-width:220px;padding-right:30px;text-overflow:ellipsis;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M0 0h10L5 6z' fill='%23c8102e'/%3E%3C/svg%3E") no-repeat right 11px center/10px 6px,linear-gradient(#e4e3df,#b7b6b2)}
+#g:not(:has(option+option)){display:none}
+#f{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+#keys{margin-left:auto;font-size:10px;letter-spacing:1px;color:#8a8a8a;text-align:right}
+#keys b{color:#d0cfcb}
+#pad{display:none;--s:min(1px,calc(100vw / 460))}
+@media (pointer:coarse){
+#keys{display:none}
+#pad{display:flex;align-items:center;justify-content:space-between;gap:calc(10*var(--s));width:min(100%,520px);padding:calc(20*var(--s)) calc(18*var(--s));background:#1a1a1a;border:7px solid #cfceca;border-radius:12px;box-shadow:0 10px 30px #000c}
+#pad,#pad *{touch-action:none}
+}
+#pad i{position:relative;display:block;font-style:normal}
+#dp{display:grid;grid-template:repeat(3,calc(42*var(--s)))/repeat(3,calc(42*var(--s)))}
+#dp .k,#dp .c{background:#333;box-shadow:inset 0 -3px #1f1f1f}
+#dp .k.on{background:#4d4d4d}
+#dp i:nth-child(2){border-radius:5px 5px 0 0}
+#dp i:nth-child(4){border-radius:5px 0 0 5px}
+#dp i:nth-child(6){border-radius:0 5px 5px 0}
+#dp i:nth-child(8){border-radius:0 0 5px 5px}
+#ss{display:flex;gap:calc(10*var(--s));align-self:flex-end;margin-bottom:6px}
+#ss i{width:calc(46*var(--s));height:34px}
+#ss i::before{content:"";position:absolute;left:4px;right:4px;top:10px;height:14px;border-radius:7px;background:#555;box-shadow:inset 0 -2px #333}
+#ss i.on::before{background:#777}
+#ab{display:flex;align-items:center;padding:0 5px}
+#ab i:nth-child(2){width:calc(12*var(--s));height:calc(58*var(--s))}
+#ab .k{width:calc(58*var(--s));height:calc(58*var(--s));border-radius:50%;background:radial-gradient(circle at 40% 35%,#ec3443,#a80c1b);box-shadow:0 3px #5c0711,0 0 0 5px #2b2b2b}
+#ab .k.on{transform:translateY(2px);box-shadow:0 1px #5c0711,0 0 0 5px #2b2b2b}
+.k[data-l]::after{content:attr(data-l);position:absolute;top:calc(100% + 8px);left:50%;transform:translateX(-50%);font-size:10px;letter-spacing:1px;color:#c8102e}
+#ss .k[data-l]::after{top:30px}
+@media (pointer:coarse) and (orientation:landscape){
+body{display:grid;grid-template:1fr auto/1fr auto 1fr;grid-template-areas:"dp con ab" "dp con ss";gap:8px 12px;padding:8px max(8px,env(safe-area-inset-right)) 8px max(8px,env(safe-area-inset-left))}
+header{display:none}
+#con{grid-area:con;width:min(calc(100vw - 340px),calc((100dvh - 130px)*8/7 + 60px));padding-top:10px}
+#pad{display:contents}
+#deck{flex-wrap:nowrap;gap:10px}
+#deck .btn{padding:9px 12px}
+#deck select.btn{padding-right:28px}
+#dp{grid-area:dp;place-self:center}
+#ab{grid-area:ab;place-self:end center}
+#ss{grid-area:ss;place-self:start center;margin:6px 0 24px}
+}
+</style>
+</head>
+<body>
+<main id="con">
+	<header><h1>NES</h1><span>WASM ENTERTAINMENT SYSTEM</span></header>
+	<div id="tv">
+		<canvas id="c" width="256" height="224"></canvas>
+		<p id="msg"><b>INSERT CARTRIDGE</b><small>PICK A GAME, PRESS LOAD OR DROP A .NES FILE</small></p>
+	</div>
+	<div id="deck">
+		<span id="led" title="Power"></span>
+		<label class="btn"><input type="file" id="f" accept=".nes,.fds,.nsf,.nsfe,.unf,.unif,.zip,.7z">LOAD</label>
+		<button class="btn" id="m" type="button" aria-pressed="false">MUTE</button>
+		<select class="btn" id="g" aria-label="Game"><option value="" disabled selected>GAMES</option>{{GAMES}}</select>
+		<p id="keys"><b>ARROWS</b> MOVE · <b>X</b> A · <b>Z</b> B · <b>ENTER</b> START · <b>R-SHIFT</b> SELECT · <b>M</b> MUTE</p>
+	</div>
+</main>
+<div id="pad">
+	<div id="dp"><i data-b="80"></i><i class="k" data-b="16"></i><i data-b="144"></i><i class="k" data-b="64"></i><i class="c"></i><i class="k" data-b="128"></i><i data-b="96"></i><i class="k" data-b="32"></i><i data-b="160"></i></div>
+	<div id="ss"><i class="k" data-b="4" data-l="SELECT"></i><i class="k" data-b="8" data-l="START"></i></div>
+	<div id="ab"><i class="k" data-b="2" data-l="B"></i><i data-b="3"></i><i class="k" data-b="1" data-l="A"></i></div>
+</div>
+<script type="module">
+import{MesenNesPlayer,createIndexedDbStorage}from'/v/{{V}}/mesen-nes-player.js';
+const $=i=>document.getElementById(i),msg=$('msg'),mute=$('m'),led=$('led');
+const say=(t,s='')=>{msg.hidden=!t;msg.children[0].textContent=t;msg.children[1].textContent=s};
+const muted=localStorage.muted==='1';
+mute.ariaPressed=muted;
+const ready=MesenNesPlayer.create({canvas:$('c'),saveStorage:createIndexedDbStorage(),muted,options:{overscanTop:8,overscanBottom:8}});
+ready.catch(e=>say('SYSTEM ERROR',e.message));
+
+async function load(f,name=f&&f.name){
+	if(!f)return;
+	document.activeElement.blur();
+	say('LOADING');
+	try{
+		const p=await ready;
+		await p.loadRom(f,name);
+		document.activeElement.blur();
+		p.start();
+		say('');
+		led.className='on';
+		document.title=name.replace(/\.[^.]+$/,'')+' · NES';
+	}catch(e){
+		led.className='';
+		say('CARTRIDGE ERROR',e.missingFirmware?'NEEDS '+e.missingFirmware.fileName:e.message);
+	}
+}
+const games=$('g');
+games.onchange=()=>{const u=games.value;load(u,decodeURIComponent(u.slice(u.lastIndexOf('/')+1)))};
+$('f').onchange=e=>{games.selectedIndex=0;load(e.target.files[0]);e.target.value=''};
+addEventListener('dragover',e=>e.preventDefault());
+addEventListener('drop',e=>{e.preventDefault();games.selectedIndex=0;load(e.dataTransfer.files[0])});
+
+const toggleMute=async()=>{const p=await ready;p.muted=!p.muted;mute.ariaPressed=p.muted;localStorage.muted=+p.muted};
+mute.onclick=()=>{toggleMute();mute.blur()};
+addEventListener('keydown',e=>{if(e.code==='KeyM'&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey)toggleMute()});
+
+// Touch controller: every finger presses whatever button is under it, so sliding between buttons works
+const pad=$('pad'),keys=pad.querySelectorAll('.k');let held=0;
+const touch=e=>{
+	e.preventDefault();
+	let b=0;
+	for(const t of e.touches)b|=document.elementFromPoint(t.clientX,t.clientY)?.dataset?.b|0;
+	if(b===held)return;
+	if(b&~held)navigator.vibrate?.(8);
+	held=b;
+	ready.then(p=>p.setButtons(0,b));
+	for(const k of keys)k.classList.toggle('on',(b&k.dataset.b)==k.dataset.b);
+};
+for(const t of['touchstart','touchmove','touchend','touchcancel'])pad.addEventListener(t,touch,{passive:false});
+</script>
+</body>
+</html>
