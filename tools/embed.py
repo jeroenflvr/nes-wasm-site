@@ -125,6 +125,9 @@ def main():
 
     assets = [('/', html.encode(), '.html', 'no-cache', html_csp(html))]
     assets += [('/login', login.encode(), '.html', 'no-store', html_csp(login, "'self'"))]
+    # Same page with its "wrong password" message shown (CSS only, so the CSP hashes don't change)
+    bad = login.replace('<p id="bad" hidden>', '<p id="bad">')
+    assets += [('/login-bad', bad.encode(), '.html', 'no-store', html_csp(bad, "'self'"))]
     assets += games
     assets += [(f'/v/{version}/{n}', files[n], os.path.splitext(n)[1], IMMUTABLE, None) for n in DIST_FILES]
 

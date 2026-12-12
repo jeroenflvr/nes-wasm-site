@@ -190,8 +190,13 @@ bool handle(int fd, const Request& req) {
 		return sendSimple(fd, "405 Method Not Allowed", keepAlive) && keepAlive;
 	}
 
-	// The login page is only reachable through ShowLogin
-	const Asset* asset = auth == AuthResult::ShowLogin ? findAsset("/login") : path == "/login" ? nullptr : findAsset(path);
+	// The login pages are only reachable through ShowLogin
+	const Asset* asset;
+	if(auth == AuthResult::ShowLogin) {
+		asset = findAsset(req.target.substr(path.size()) == "?bad" ? "/login-bad" : "/login");
+	} else {
+		asset = path.substr(0, 6) == "/login" ? nullptr : findAsset(path);
+	}
 	if(!asset) {
 		return sendSimple(fd, "404 Not Found", keepAlive) && keepAlive;
 	}

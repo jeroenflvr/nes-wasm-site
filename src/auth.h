@@ -10,7 +10,7 @@ bool authEnabled();
 
 enum class AuthResult {
 	Allowed,   // carry on with the request
-	ShowLogin, // answer with the login page (the "/login" asset)
+	ShowLogin, // answer with the login page (the "/login" asset, or "/login-bad" after a wrong password)
 	Handled,   // `res` holds the answer (redirect after login, 401...)
 };
 AuthResult checkAuth(const Request& req, std::string_view path, Response& res);

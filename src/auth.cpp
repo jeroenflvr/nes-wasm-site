@@ -124,7 +124,7 @@ AuthResult checkAuth(const Request& req, std::string_view path, Response& res) {
 			redirect(res, "/");
 		} else {
 			sleep(1); // slows down guessing
-			redirect(res, "/#bad"); // the login page shows its error message with :target
+			redirect(res, "/?bad"); // shows the login page with its error message
 		}
 		return AuthResult::Handled;
 	}
