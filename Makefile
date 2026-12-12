@@ -13,7 +13,7 @@ CXX ?= g++
 CXXFLAGS ?= -O2 -std=c++17 -Wall -Wextra -pthread
 LDFLAGS ?= -static -pthread -s
 
-ASSET_INPUTS := web/index.html $(wildcard $(MESEN_DIST)/*.js) $(MESEN_DIST)/mesen-nes-core.wasm tools/embed.py \
+ASSET_INPUTS := web/index.html web/login.html $(wildcard $(MESEN_DIST)/*.js) $(MESEN_DIST)/mesen-nes-core.wasm tools/embed.py \
 	$(wildcard $(GAMES) $(GAMES)/*)
 
 .PHONY: all run clean
@@ -24,14 +24,14 @@ $(BUILD)/assets.gen.cpp: $(ASSET_INPUTS)
 	@mkdir -p $(BUILD)
 	python3 tools/embed.py --web web --dist $(MESEN_DIST) --games $(GAMES) --out $(BUILD)
 
-$(BUILD)/%.o: src/%.cpp src/assets.h src/http.h src/store.h
+$(BUILD)/%.o: src/%.cpp src/assets.h src/http.h src/store.h src/auth.h
 	@mkdir -p $(BUILD)
 	$(CXX) $(CXXFLAGS) -Isrc -c $< -o $@
 
 $(BUILD)/assets.gen.o: $(BUILD)/assets.gen.cpp src/assets.h
 	$(CXX) $(CXXFLAGS) -Isrc -c $< -o $@
 
-$(BIN): $(BUILD)/server.o $(BUILD)/store.o $(BUILD)/assets.gen.o
+$(BIN): $(BUILD)/server.o $(BUILD)/store.o $(BUILD)/auth.o $(BUILD)/assets.gen.o
 	$(CXX) $^ $(LDFLAGS) -o $@
 
 run: $(BIN)

@@ -57,7 +57,7 @@ def csp_hash(text):
     return "'sha256-" + base64.b64encode(hashlib.sha256(text.encode()).digest()).decode() + "'"
 
 
-def html_csp(html):
+def html_csp(html, form_action="'none'"):
     scripts = re.findall(r'<script[^>]*>(.*?)</script>', html, re.S)
     styles = re.findall(r'<style[^>]*>(.*?)</style>', html, re.S)
     return '; '.join([
@@ -67,7 +67,7 @@ def html_csp(html):
         "img-src data:",
         "connect-src 'self'",
         "base-uri 'none'",
-        "form-action 'none'",
+        "form-action " + form_action,
         "frame-ancestors 'none'",
     ])
 
@@ -120,7 +120,11 @@ def main():
     with open(os.path.join(args.web, 'index.html'), encoding='utf-8') as f:
         html = f.read().replace('{{V}}', version).replace('{{GAMES}}', ''.join(options))
 
+    with open(os.path.join(args.web, 'login.html'), encoding='utf-8') as f:
+        login = f.read()
+
     assets = [('/', html.encode(), '.html', 'no-cache', html_csp(html))]
+    assets += [('/login', login.encode(), '.html', 'no-store', html_csp(login, "'self'"))]
     assets += games
     assets += [(f'/v/{version}/{n}', files[n], os.path.splitext(n)[1], IMMUTABLE, None) for n in DIST_FILES]
 

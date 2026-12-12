@@ -10,6 +10,9 @@ services:
     # Always built locally, never pulled from a registry
     pull_policy: build
     restart: unless-stopped
+    environment:
+      # Set to require a password for the whole site (e.g. in a .env file next to this one); empty = open
+      SITE_PASSWORD: ${SITE_PASSWORD:-}
     ports:
       - "${PORT:-5465}:5465"
     # Uploaded games (data/games) and shared saves (data/saves). Delete a game by removing its file.

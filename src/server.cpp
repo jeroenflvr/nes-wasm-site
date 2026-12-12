@@ -2,6 +2,7 @@
 // Everything is precompressed at build time, so a request is a table lookup plus a write.
 // Uploaded games and shared saves are handled by store.cpp.
 #include "assets.h"
+#include "auth.h"
 #include "http.h"
 #include "store.h"
 
@@ -139,6 +140,7 @@ bool parseRequest(std::string_view raw, Request& req) {
 		else if(ieq(name, "content-length")) req.contentLength = value;
 		else if(ieq(name, "transfer-encoding")) req.transferEncoding = value;
 		else if(ieq(name, "expect")) req.expect = value;
+		else if(ieq(name, "cookie")) req.cookie = value;
 	}
 	return true;
 }
@@ -175,7 +177,11 @@ bool handle(int fd, const Request& req) {
 	std::string_view path = req.target.substr(0, req.target.find_first_of("?#"));
 
 	Response res;
-	if(handleStore(req, path, res)) {
+	AuthResult auth = checkAuth(req, path, res);
+	if(auth == AuthResult::Handled) {
+		return sendResponse(fd, req, keepAlive, res) && keepAlive;
+	}
+	if(auth == AuthResult::Allowed && handleStore(req, path, res)) {
 		return sendResponse(fd, req, keepAlive, res) && keepAlive;
 	}
 
@@ -184,7 +190,8 @@ bool handle(int fd, const Request& req) {
 		return sendSimple(fd, "405 Method Not Allowed", keepAlive) && keepAlive;
 	}
 
-	const Asset* asset = findAsset(path);
+	// The login page is only reachable through ShowLogin
+	const Asset* asset = auth == AuthResult::ShowLogin ? findAsset("/login") : path == "/login" ? nullptr : findAsset(path);
 	if(!asset) {
 		return sendSimple(fd, "404 Not Found", keepAlive) && keepAlive;
 	}
@@ -360,7 +367,8 @@ void usage(const char* name) {
 		"Usage: %s [-a ADDRESS] [-p PORT] [-d DATA_DIR]\n"
 		"  -a ADDRESS  address to listen on (default: :: = all IPv4 and IPv6 addresses)\n"
 		"  -p PORT     port to listen on (default: $PORT or 8080)\n"
-		"  -d DIR      where uploaded games and saves are stored (default: data)\n", name);
+		"  -d DIR      where uploaded games and saves are stored (default: data)\n"
+		"Set SITE_PASSWORD in the environment to require a password.\n", name);
 }
 
 } // namespace
@@ -406,6 +414,9 @@ int main(int argc, char** argv) {
 		}
 	}
 
+	const char* password = std::getenv("SITE_PASSWORD");
+	initAuth(password);
+
 	std::string failed;
 	if(!initStore(dataDir, failed)) {
 		std::fprintf(stderr, "Can't use the data folder %s (running as uid %u, gid %u): %s\n",
@@ -423,7 +434,8 @@ int main(int argc, char** argv) {
 		return 1;
 	}
 	bool v6 = std::strchr(addr, ':') != nullptr;
-	std::printf("Serving on http://%s%s%s:%d/ (data: %s)\n", v6 ? "[" : "", addr, v6 ? "]" : "", port, dataDir.c_str());
+	std::printf("Serving on http://%s%s%s:%d/ (data: %s%s)\n", v6 ? "[" : "", addr, v6 ? "]" : "", port, dataDir.c_str(),
+		authEnabled() ? ", password protected" : "");
 	std::fflush(stdout);
 
 	for(;;) {

@@ -4,7 +4,7 @@
 
 struct Request {
 	std::string_view method, target, version;
-	std::string_view acceptEncoding, ifNoneMatch, connection, contentLength, transferEncoding, expect;
+	std::string_view acceptEncoding, ifNoneMatch, connection, contentLength, transferEncoding, expect, cookie;
 	std::string body;
 };
 
