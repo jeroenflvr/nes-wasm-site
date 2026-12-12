@@ -254,11 +254,18 @@ std::string slugify(std::string_view name) {
 	return out;
 }
 
-bool initStore(const std::string& dataDir) {
+bool initStore(const std::string& dataDir, std::string& failed) {
 	g_gamesDir = dataDir + "/games";
 	g_savesDir = dataDir + "/saves";
 	for(const std::string& dir : {dataDir, g_gamesDir, g_savesDir}) {
-		if(mkdir(dir.c_str(), 0755) != 0 && errno != EEXIST) return false;
+		if(mkdir(dir.c_str(), 0755) != 0 && errno != EEXIST) {
+			failed = dir;
+			return false;
+		}
+		if(access(dir.c_str(), W_OK | X_OK) != 0) {
+			failed = dir;
+			return false;
+		}
 	}
 	return true;
 }

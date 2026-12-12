@@ -7,11 +7,11 @@ services:
         MESEN_REPO: ${MESEN_REPO:-https://github.com/jeroenflvr/MesenCE.git}
         MESEN_REF: ${MESEN_REF:-feat/wasm-nes}
     image: nes-site:latest
+    # Always built locally, never pulled from a registry
+    pull_policy: build
     restart: unless-stopped
     ports:
       - "${PORT:-8080}:8080"
     # Uploaded games (data/games) and shared saves (data/saves). Delete a game by removing its file.
     volumes:
       - ./data:/data
-    # Owner of the files in ./data (create the folder first: mkdir -p data)
-    user: "${UID:-1000}:${GID:-1000}"

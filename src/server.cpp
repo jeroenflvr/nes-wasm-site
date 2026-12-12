@@ -9,7 +9,9 @@
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <signal.h>
+#include <grp.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/uio.h>
 #include <unistd.h>
 
@@ -392,8 +394,22 @@ int main(int argc, char** argv) {
 	signal(SIGTERM, [](int) { _exit(0); });
 	signal(SIGINT, [](int) { _exit(0); });
 
-	if(!initStore(dataDir)) {
-		std::fprintf(stderr, "Can't create the data folder %s: %s\n", dataDir.c_str(), std::strerror(errno));
+	// Started as root (e.g. in Docker): run as the owner of the data folder, so that its files belong to them
+	if(getuid() == 0) {
+		mkdir(dataDir.c_str(), 0755);
+		struct stat st;
+		if(stat(dataDir.c_str(), &st) == 0 && st.st_uid != 0) {
+			if(setgroups(0, nullptr) != 0 || setgid(st.st_gid) != 0 || setuid(st.st_uid) != 0) {
+				std::fprintf(stderr, "Can't switch to the owner of %s (uid %u): %s\n", dataDir.c_str(), st.st_uid, std::strerror(errno));
+				return 1;
+			}
+		}
+	}
+
+	std::string failed;
+	if(!initStore(dataDir, failed)) {
+		std::fprintf(stderr, "Can't use the data folder %s (running as uid %u, gid %u): %s\n",
+			failed.c_str(), getuid(), getgid(), std::strerror(errno));
 		return 1;
 	}
 
