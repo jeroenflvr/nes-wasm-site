@@ -1,6 +1,6 @@
 # nes-site
 
-A fast NES emulator website: Mesen's WebAssembly core (`https://github.com/jeroenflvr/MesenCE`) in a vintage NES-styled page, served by a single static C++ binary with every file embedded.
+A fast NES emulator website: [Mesen's WebAssembly core](https://github.com/jeroenflvr/MesenCE) in a vintage NES-styled page, served by a single static C++ binary with every file embedded.
 
 - **Page**: one HTML file with inline CSS and a little JS (plus Mesen's player). Options: a **game selector** (embedded + uploaded games), **LOAD** (or drag & drop a ROM), **SHARE** (shown after loading a game from the device) and **MUTE** (or press `M`, remembered between visits).
 - **Sharing**: SHARE uploads the loaded game under a name of your choice so everyone can pick it. Names are unique (case and punctuation are ignored: "Pac Man" = `pac-man`); a taken name asks for another one. Max 1 MB per game, max 1000 uploaded games. Nothing can be deleted from the web.
